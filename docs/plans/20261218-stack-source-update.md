@@ -354,14 +354,17 @@ Ruled out:
 **Files:**
 - Modify: `internal/resource/stack/stack_resource_acc_test.go`
 
-- [ ] the config helper takes the source path (and the name), the existing
+- [x] the config helper takes the source path (and the name), the existing
       callers keep `accSourcePath`
-- [ ] `TestAccStack_sourceInPlace`, steps: create with path `simple`;
+- [x] `TestAccStack_sourceInPlace`, steps: create with path `simple`;
       path → `longrun`: `plancheck.ExpectResourceAction(..., Update)`, id
       unchanged, `source.raw_git.path = longrun`; name + path → `simple`:
       Update, id unchanged, both changed; a final plan is empty
-- [ ] compiles and is skipped under `make test`; run under `make testacc`
+- [x] compiles and is skipped under `make test`; run under `make testacc`
       when a control plane is available and record the result for the PR
+- ⚠️ `make testacc` not run: no control plane in this session (only
+      `ZENFRA_API_TOKEN` is set; no `ZENFRA_API_ENDPOINT`, no
+      `ZENFRA_ACC_SPACE_ID`). An open risk for the PR (Task 4)
 
 ### Task 4: Verify acceptance criteria
 
