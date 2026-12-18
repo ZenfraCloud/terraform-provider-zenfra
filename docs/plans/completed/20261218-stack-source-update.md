@@ -440,13 +440,13 @@ the customer documentation for this change and ships in this PR.
 - Modify: `docs/resources/stack.md` (generated)
 - Modify: `CLAUDE.md`
 
-- [ ] `source` description per decision 9; `make docs`; the generated page
+- [x] `source` description per decision 9; `make docs`; the generated page
       reads correctly and nothing else in `docs/` changed
-- [ ] `CLAUDE.md` resources table, `zenfra_stack` row: an update is one
+- [x] `CLAUDE.md` resources table, `zenfra_stack` row: an update is one
       logical mutation, source alone → `PUT /stacks/{id}/source`
       (`{"source": ...}`), otherwise one general PUT carrying `source` only
       when it changed
-- [ ] `git mv` this plan to `docs/plans/completed/`
+- [x] `git mv` this plan to `docs/plans/completed/`
 
 ### Task 6: Pull request
 

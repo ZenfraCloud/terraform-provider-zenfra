@@ -56,7 +56,7 @@ examples/provider/main.tf         # Example usage
 | Resource | Key Notes |
 |----------|-----------|
 | `zenfra_space` | Hierarchical (parent_id), bundle inheritance |
-| `zenfra_stack` | Nested config: `iac`, `source` (raw_git or vcs), `triggers` |
+| `zenfra_stack` | Nested config: `iac`, `source` (raw_git or vcs), `triggers`; an update is one logical mutation: a change to `name`, `worker_pool_id`, `allow_public_pool`, `iac` or `labels` goes to one general PUT that carries `source` only when it changed; a `source` change without them goes to `PUT /stacks/{id}/source` (`{"source": ...}`) |
 | `zenfra_worker_pool` | Write-once `api_key` (only on create) |
 | `zenfra_configuration_bundle` | Env vars + mounted files, content versioning with `expected_version` |
 | `zenfra_bundle_attachment` | Priority-ordered stack↔bundle link |
