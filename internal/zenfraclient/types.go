@@ -213,6 +213,14 @@ type UpdateStackRequest struct {
 	PRComment *StackPRCommentRequest `json:"pr_comment,omitempty"`
 }
 
+// SetStackSourceRequest is the body of PUT /stacks/{id}/source. It matches
+// the API's service.SetSourceRequest, which reads the source from the
+// "source" member: a bare source binds an empty one and the API answers
+// 400 invalid_source.
+type SetStackSourceRequest struct {
+	Source StackSource `json:"source"`
+}
+
 // StackVariable represents a single environment variable on a stack.
 type StackVariable struct {
 	Key    string `json:"key"`
