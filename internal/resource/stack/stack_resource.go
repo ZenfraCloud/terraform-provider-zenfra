@@ -129,7 +129,7 @@ func (r *StackResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Description: "Stack source configuration (raw_git or vcs). Changing `type` replaces the stack. " +
 					"Any other source change is made in place and needs Write on the stack's space, or Admin " +
 					"when `name`, `worker_pool_id`, `allow_public_pool`, `iac` or `labels` change in the same apply.",
-				Required:    true,
+				Required: true,
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
 						Description: "Source type: 'raw_git' or 'vcs'.",
