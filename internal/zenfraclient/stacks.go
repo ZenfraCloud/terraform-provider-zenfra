@@ -109,7 +109,7 @@ func (c *Client) SetStackVariables(ctx context.Context, stackID string, vars []S
 
 // SetStackSource updates the source configuration for a stack.
 func (c *Client) SetStackSource(ctx context.Context, stackID string, source StackSource) error {
-	if err := c.doJSON(ctx, http.MethodPut, "/api/v1/stacks/"+stackID+"/source", source, nil); err != nil {
+	if err := c.doJSON(ctx, http.MethodPut, "/api/v1/stacks/"+stackID+"/source", SetStackSourceRequest{Source: source}, nil); err != nil {
 		return fmt.Errorf("set stack source: %w", err)
 	}
 	return nil

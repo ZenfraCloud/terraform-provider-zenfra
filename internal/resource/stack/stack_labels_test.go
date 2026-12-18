@@ -80,42 +80,121 @@ func TestMapStackToState_Labels(t *testing.T) {
 	}
 }
 
-// fakeStackAPI serves one stack and records the bodies of the writes.
+// fakeStackAPI serves one stack and records the path and body of every
+// write, a refused one too. The source route binds its body the way the API
+// does ({"source": ...}). The knobs are set before a request or between two.
 type fakeStackAPI struct {
 	mu     sync.Mutex
 	stack  *zenfraclient.Stack
 	writes []map[string]json.RawMessage
+	paths  []string
+	gets   int
+
+	refuseUpdate    int  // status the general PUT refuses with; 0 accepts
+	refuseSource    int  // status the source route refuses with; 0 accepts
+	malformedUpdate bool // the general PUT saves, then answers 200 with a body that does not decode
+	failGet         bool // GET answers 500, which the client does not retry
 }
 
 func (f *fakeStackAPI) handler(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
-	write := func(w http.ResponseWriter, r *http.Request) {
+	// record stores the write and returns its body; the caller holds f.mu.
+	record := func(r *http.Request) map[string]json.RawMessage {
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &body); err != nil {
 			t.Errorf("request body: %v", err)
 		}
-		f.mu.Lock()
 		f.writes = append(f.writes, body)
+		f.paths = append(f.paths, r.URL.Path)
+		return body
+	}
+	applyLabels := func(body map[string]json.RawMessage) {
 		if l, ok := body["labels"]; ok {
 			var labels []string
 			_ = json.Unmarshal(l, &labels)
 			f.stack.Labels = append([]string{}, labels...)
 		}
-		f.mu.Unlock()
-		f.get(w, r)
 	}
-	mux.HandleFunc("POST /api/v1/stacks", write)
-	mux.HandleFunc("PUT /api/v1/stacks/stack-1", write)
-	mux.HandleFunc("GET /api/v1/stacks/stack-1", f.get)
+	mux.HandleFunc("POST /api/v1/stacks", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		applyLabels(record(r))
+		f.encode(w)
+	})
+	mux.HandleFunc("PUT /api/v1/stacks/stack-1", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		body := record(r)
+		if f.refuseUpdate != 0 {
+			refuse(w, f.refuseUpdate)
+			return
+		}
+		applyLabels(body)
+		if s, ok := body["source"]; ok {
+			_ = json.Unmarshal(s, &f.stack.Source)
+		}
+		if n, ok := body["name"]; ok {
+			_ = json.Unmarshal(n, &f.stack.Name)
+		}
+		if f.malformedUpdate {
+			_, _ = w.Write([]byte("{not json"))
+			return
+		}
+		f.encode(w)
+	})
+	mux.HandleFunc("PUT /api/v1/stacks/stack-1/source", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		body := record(r)
+		if f.refuseSource != 0 {
+			refuse(w, f.refuseSource)
+			return
+		}
+		var source zenfraclient.StackSource
+		if s, ok := body["source"]; ok {
+			_ = json.Unmarshal(s, &source)
+		}
+		if source.Type != sourceTypeRawGit && source.Type != sourceTypeVCS {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_source","message":"invalid source type: must be raw_git or vcs"}`))
+			return
+		}
+		f.stack.Source = source
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"source": source, "triggers": map[string]any{}})
+	})
+	mux.HandleFunc("GET /api/v1/stacks/stack-1", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.gets++
+		if f.failGet {
+			refuse(w, http.StatusInternalServerError)
+			return
+		}
+		f.encode(w)
+	})
 	return mux
 }
 
-func (f *fakeStackAPI) get(w http.ResponseWriter, _ *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+// encode writes the stack; the caller holds f.mu.
+func (f *fakeStackAPI) encode(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(f.stack)
+}
+
+func refuse(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": "refused", "message": http.StatusText(status)})
+}
+
+// set changes the knobs or the stack under the lock.
+func (f *fakeStackAPI) set(change func(f *fakeStackAPI)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
 }
 
 func newLabelsHarness(t *testing.T, apiLabels []string) (*StackResource, *fakeStackAPI, resource.SchemaResponse) {
@@ -143,7 +222,10 @@ func modelWithLabels(t *testing.T, labels types.Set) *StackModel {
 	return model
 }
 
-func runUpdate(t *testing.T, r *StackResource, schemaResp resource.SchemaResponse, prior, planned *StackModel) *StackModel {
+// updateResponse runs Update the way the framework does: the response state
+// starts as the prior state, so an early return keeps it. It does not fail on
+// diagnostics.
+func updateResponse(t *testing.T, r *StackResource, schemaResp resource.SchemaResponse, prior, planned *StackModel) resource.UpdateResponse {
 	t.Helper()
 	ctx := context.Background()
 	state := tfsdk.State{Schema: schemaResp.Schema}
@@ -154,13 +236,19 @@ func runUpdate(t *testing.T, r *StackResource, schemaResp resource.SchemaRespons
 	if d := plan.Set(ctx, planned); d.HasError() {
 		t.Fatal(d)
 	}
-	resp := resource.UpdateResponse{State: tfsdk.State{Schema: schemaResp.Schema}}
+	resp := resource.UpdateResponse{State: tfsdk.State{Schema: schemaResp.Schema, Raw: state.Raw.Copy()}}
 	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, &resp)
+	return resp
+}
+
+func runUpdate(t *testing.T, r *StackResource, schemaResp resource.SchemaResponse, prior, planned *StackModel) *StackModel {
+	t.Helper()
+	resp := updateResponse(t, r, schemaResp, prior, planned)
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("Update: %v", resp.Diagnostics)
 	}
 	var got StackModel
-	if d := resp.State.Get(ctx, &got); d.HasError() {
+	if d := resp.State.Get(context.Background(), &got); d.HasError() {
 		t.Fatal(d)
 	}
 	return &got

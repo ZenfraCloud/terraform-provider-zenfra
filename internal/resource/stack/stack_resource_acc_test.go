@@ -1,4 +1,4 @@
-// ABOUTME: Acceptance tests for zenfra_stack's create-only state_management attribute.
+// ABOUTME: Acceptance tests for zenfra_stack: the create-only state_management attribute and in-place source changes.
 // ABOUTME: Requires TF_ACC=1 and a control plane that supports external state ownership.
 package stack_test
 
@@ -79,9 +79,15 @@ func testAccCheckStackDestroy(s *terraform.State) error {
 	return nil
 }
 
-// testAccStackConfig renders a stack. mode is the literal HCL for the
-// state_management attribute line, or empty to omit the attribute entirely.
+// testAccStackConfig renders a stack on the fixture's accSourcePath. mode is
+// the literal HCL for the state_management attribute line, or empty to omit
+// the attribute entirely.
 func testAccStackConfig(name, mode string) string {
+	return testAccStackConfigPath(name, mode, accSourcePath)
+}
+
+// testAccStackConfigPath renders a stack on the given fixture path.
+func testAccStackConfigPath(name, mode, path string) string {
 	attr := ""
 	if mode != "" {
 		attr = fmt.Sprintf("\n  state_management = %q\n", mode)
@@ -110,7 +116,7 @@ resource "zenfra_stack" "test" {
     }
   }
 }
-`, os.Getenv("ZENFRA_ACC_SPACE_ID"), name, attr, accIACVersion, accSourceURL, accSourceRef, accSourcePath)
+`, os.Getenv("ZENFRA_ACC_SPACE_ID"), name, attr, accIACVersion, accSourceURL, accSourceRef, path)
 }
 
 // captureID records the resource's ID so a later step can prove it changed.
@@ -267,6 +273,52 @@ func TestAccStack_stateManagementImport(t *testing.T) {
 				ResourceName:      "zenfra_stack.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
+// A source change alone, then a source change together with a name change,
+// are each an in-place update of the same stack: the first goes through the
+// source route, the second through one general PUT.
+func TestAccStack_sourceInPlace(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-source")
+	renamed := name + "-renamed"
+	var id string
+	expectUpdate := resource.ConfigPlanChecks{
+		PreApply: []plancheck.PlanCheck{
+			plancheck.ExpectResourceAction("zenfra_stack.test", plancheck.ResourceActionUpdate),
+		},
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckStackDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccStackConfigPath(name, "", accSourcePath),
+				Check:  captureID(&id),
+			},
+			{
+				Config:           testAccStackConfigPath(name, "", "longrun"),
+				ConfigPlanChecks: expectUpdate,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPtr("zenfra_stack.test", "id", &id),
+					resource.TestCheckResourceAttr("zenfra_stack.test", "source.raw_git.path", "longrun"),
+				),
+			},
+			{
+				Config:           testAccStackConfigPath(renamed, "", accSourcePath),
+				ConfigPlanChecks: expectUpdate,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPtr("zenfra_stack.test", "id", &id),
+					resource.TestCheckResourceAttr("zenfra_stack.test", "name", renamed),
+					resource.TestCheckResourceAttr("zenfra_stack.test", "source.raw_git.path", accSourcePath),
+				),
+			},
+			{
+				Config:   testAccStackConfigPath(renamed, "", accSourcePath),
+				PlanOnly: true,
 			},
 		},
 	})

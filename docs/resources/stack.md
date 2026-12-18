@@ -130,7 +130,7 @@ resource "zenfra_stack" "external_state" {
 
 - `iac` (Attributes) Infrastructure as Code configuration. (see [below for nested schema](#nestedatt--iac))
 - `name` (String) The name of the stack.
-- `source` (Attributes) Stack source configuration (raw_git or vcs). (see [below for nested schema](#nestedatt--source))
+- `source` (Attributes) Stack source configuration (raw_git or vcs). Changing `type` replaces the stack. Any other source change is made in place and needs Write on the stack's space, or Admin when `name`, `worker_pool_id`, `allow_public_pool`, `iac` or `labels` change in the same apply. (see [below for nested schema](#nestedatt--source))
 - `space_id` (String) The space ID this stack belongs to.
 
 ### Optional

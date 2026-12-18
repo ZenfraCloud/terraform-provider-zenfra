@@ -4,6 +4,7 @@
 package zenfraclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1321,5 +1322,105 @@ func TestCreateStackDependency_RefusalCarriesItsCode(t *testing.T) {
 	var ce *ConflictError
 	if !errors.As(err, &ce) || ce.Code != "dependency_cycle" || ce.Message != "the dependency would close a cycle" {
 		t.Fatalf("err = %v, want a ConflictError with code dependency_cycle", err)
+	}
+}
+
+// TestSetStackSource_WrapsTheSource: the API binds the source route's body
+// into SetSourceRequest{Source}, so a bare source binds an empty one and is
+// refused with 400 invalid_source.
+func TestSetStackSource_WrapsTheSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		source StackSource
+	}{
+		{
+			name: "raw_git",
+			source: StackSource{Type: "raw_git", RawGit: &StackSourceRawGit{
+				URL:  "https://github.com/example/repo.git",
+				Ref:  StackSourceRef{Type: "branch", Name: "dev"},
+				Path: "simple",
+			}},
+		},
+		{
+			name: "vcs",
+			source: StackSource{Type: "vcs", VCS: &StackSourceVCS{
+				Provider: "github",
+				// ObjectID-shaped, as the API binds them: the body this test
+				// captures is the one the contract check binds into the API.
+				IntegrationID: "64b000000000000000000001",
+				RepositoryID:  "64b000000000000000000002",
+				Ref:           StackSourceRef{Type: "branch", Name: "dev"},
+				Path:          "infra",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			var method, path string
+			var body []byte
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				method, path = r.Method, r.URL.Path
+				body, _ = io.ReadAll(r.Body)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"source":{},"triggers":{}}`))
+			}))
+			defer server.Close()
+
+			if err := newTestClient(t, server).SetStackSource(context.Background(), "stack-1", tt.source); err != nil {
+				t.Fatalf("SetStackSource: %v", err)
+			}
+			if n := calls.Load(); n != 1 {
+				t.Fatalf("requests = %d, want 1", n)
+			}
+			if method != http.MethodPut || path != "/api/v1/stacks/stack-1/source" {
+				t.Errorf("request = %s %s, want PUT /api/v1/stacks/stack-1/source", method, path)
+			}
+			var top map[string]json.RawMessage
+			if err := json.Unmarshal(body, &top); err != nil {
+				t.Fatalf("body %s: %v", body, err)
+			}
+			if len(top) != 1 || top["source"] == nil {
+				t.Fatalf("body keys of %s, want exactly [source]", body)
+			}
+			var got StackSource
+			if err := json.Unmarshal(top["source"], &got); err != nil {
+				t.Fatalf("source %s: %v", top["source"], err)
+			}
+			want, _ := json.Marshal(tt.source)
+			gotJSON, _ := json.Marshal(got)
+			if !bytes.Equal(gotJSON, want) {
+				t.Errorf("source = %s, want %s", gotJSON, want)
+			}
+		})
+	}
+}
+
+func TestSetStackSource_InvalidSourceIsAValidationError(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_source","message":"invalid source type: must be raw_git or vcs"}`))
+	}))
+	defer server.Close()
+
+	err := newTestClient(t, server).SetStackSource(context.Background(), "stack-1", StackSource{Type: "raw_git"})
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v, want a ValidationError", err)
+	}
+	if ve.Code != "invalid_source" {
+		t.Errorf("code = %q, want invalid_source", ve.Code)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("requests = %d, want 1 (a 400 is not retried)", n)
 	}
 }
