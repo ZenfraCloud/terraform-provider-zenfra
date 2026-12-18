@@ -292,7 +292,7 @@ Ruled out:
 - Modify: `internal/resource/stack/stack_labels_test.go`
 - Create: `internal/resource/stack/stack_update_test.go`
 
-- [ ] harness (`stack_labels_test.go`): `fakeStackAPI` records the path of
+- [x] harness (`stack_labels_test.go`): `fakeStackAPI` records the path of
       every write (a `paths []string` beside `writes`, so the labels tests
       stay as they are); serves `PUT /api/v1/stacks/stack-1/source` the way
       the API binds it (decode `{"source": ...}`; empty or unknown type →
@@ -301,10 +301,10 @@ Ruled out:
       from the body; knobs: a status per route to refuse with, a GET
       failure (500, not retried) a test can switch off again, a malformed
       200 body on the general PUT after the change is saved
-- [ ] harness: `runUpdate` seeds `UpdateResponse.State` with the prior
+- [x] harness: `runUpdate` seeds `UpdateResponse.State` with the prior
       state, as the framework does; a sibling returns the response without
       failing on diagnostics, for the error-path tests
-- [ ] tests first, success (`stack_update_test.go`), each asserting the
+- [x] tests first, success (`stack_update_test.go`), each asserting the
       number of writes, their paths and body keys, and the state:
   - source only (raw_git ref `main`→`dev`): one write, the source route,
     keys `["source"]`; state ref `dev` — fails on main
@@ -314,7 +314,7 @@ Ruled out:
   - name only: one general PUT, no `source` key
   - source + `worker_pool_id` removed: the general PUT (route by semantic
     change, decisions 1 and 10); assert the route and the `source` key only
-- [ ] tests first, failure (each asserts the writes made and compares the
+- [x] tests first, failure (each asserts the writes made and compares the
       resulting state with what the fake API holds at the end):
   - general PUT 403 on source + name: one write, no source-route write,
     error diagnostic carrying the Admin/Write sentence; the follow-up GET
@@ -334,7 +334,7 @@ Ruled out:
     writes, state from the API
   - no routed attribute changed, GET fails: zero writes, state prior, a read
     error that does not say anything was saved (decision 8)
-- [ ] `Update`: build the source (when changed), IaC and labels values and
+- [x] `Update`: build the source (when changed), IaC and labels values and
       the `UpdateStackRequest` first, with all diagnostics checked (decision
       5); then dispatch per decision 1: other attribute changed →
       `UpdateStack` with `Source` set when it changed; source alone →
@@ -342,11 +342,11 @@ Ruled out:
       read-back; on a write error the one extra GetStack of decision 7 (state
       from it when it answers, the write error kept, its own mapping
       diagnostics checked before `State.Set`)
-- [ ] diagnostics per decisions 2 and 8 (`zenfraclient.IsForbidden` for the
+- [x] diagnostics per decisions 2 and 8 (`zenfraclient.IsForbidden` for the
       Admin/Write sentence, only on the general PUT that carried the source);
       a short comment at the dispatch says why it is one write and what that
       does not guarantee (decision 3)
-- [ ] `make test` and `make lint` green (`Update` already carries
+- [x] `make test` and `make lint` green (`Update` already carries
       `//nolint:gocognit,gocyclo`; do not widen it)
 
 ### Task 3: Acceptance: in-place source change

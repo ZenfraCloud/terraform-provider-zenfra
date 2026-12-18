@@ -400,9 +400,13 @@ func (r *StackResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	id := state.ID.ValueString()
 
-	// Check for source changes
-	if !plan.Source.Equal(state.Source) {
+	// Build every request value before the first network call, so a decode
+	// error makes no write.
+	var source *zenfraclient.StackSource
+	sourceChanged := !plan.Source.Equal(state.Source)
+	if sourceChanged {
 		var sourceModel SourceModel
 		diags = plan.Source.As(ctx, &sourceModel, basetypes.ObjectAsOptions{})
 		resp.Diagnostics.Append(diags...)
@@ -410,18 +414,9 @@ func (r *StackResource) Update(ctx context.Context, req resource.UpdateRequest, 
 			return
 		}
 
-		source, diags := buildSourceFromModel(ctx, &sourceModel)
+		source, diags = buildSourceFromModel(ctx, &sourceModel)
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {
-			return
-		}
-
-		err := r.client.SetStackSource(ctx, state.ID.ValueString(), *source)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Error Updating Stack Source",
-				fmt.Sprintf("Could not update stack source: %s", err.Error()),
-			)
 			return
 		}
 	}
@@ -481,25 +476,53 @@ func (r *StackResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		hasChanges = true
 	}
 
-	// Update the stack if there are changes
-	if hasChanges {
-		_, err := r.client.UpdateStack(ctx, state.ID.ValueString(), updateReq)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Error Updating Stack",
-				fmt.Sprintf("Could not update stack ID %s: %s", state.ID.ValueString(), err.Error()),
-			)
+	// One logical mutation per apply, through one endpoint chosen by what
+	// changed: the source alone goes to the source route (Write on the space
+	// is enough); any other change goes to one general PUT, which carries the
+	// source too when it changed, so the provider never leaves half of a
+	// change saved. A refusal is never retried through the other route. This
+	// is not exactly-once (the client retries network errors and
+	// 429/502/503/504) and not isolation from a concurrent writer.
+	wrote := false
+	switch {
+	case hasChanges:
+		if sourceChanged {
+			updateReq.Source = source
+		}
+		if _, err := r.client.UpdateStack(ctx, id, updateReq); err != nil {
+			detail := fmt.Sprintf("The update of stack ID %s did not complete: %s.", id, err.Error())
+			if sourceChanged && zenfraclient.IsForbidden(err) {
+				detail += " A source change together with other attributes needs Admin on the stack's space; " +
+					"a source change alone needs Write."
+			}
+			r.refreshAfterWriteError(ctx, resp, id, state.Labels, "Error Updating Stack", detail)
 			return
 		}
+		wrote = true
+	case sourceChanged:
+		if err := r.client.SetStackSource(ctx, id, *source); err != nil {
+			detail := fmt.Sprintf("The source update of stack ID %s did not complete: %s.", id, err.Error())
+			r.refreshAfterWriteError(ctx, resp, id, state.Labels, "Error Updating Stack Source", detail)
+			return
+		}
+		wrote = true
 	}
 
 	// Read back the updated stack
-	stack, err := r.client.GetStack(ctx, state.ID.ValueString())
+	stack, err := r.client.GetStack(ctx, id)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error Reading Updated Stack",
-			fmt.Sprintf("Could not read stack ID %s: %s", state.ID.ValueString(), err.Error()),
-		)
+		if wrote {
+			resp.Diagnostics.AddError(
+				"Error Reading Updated Stack",
+				fmt.Sprintf("The update of stack ID %s was saved, but reading it back failed: %s. "+
+					"The prior state was kept; the next refresh reads the update.", id, err.Error()),
+			)
+		} else {
+			resp.Diagnostics.AddError(
+				"Error Reading Stack",
+				fmt.Sprintf("Could not read stack ID %s: %s", id, err.Error()),
+			)
+		}
 		return
 	}
 
@@ -512,6 +535,32 @@ func (r *StackResource) Update(ctx context.Context, req resource.UpdateRequest, 
 
 	diags = resp.State.Set(ctx, newState)
 	resp.Diagnostics.Append(diags...)
+}
+
+// refreshAfterWriteError reports a write that did not complete and makes one
+// best-effort GetStack: a failed write may still have been saved (a 200 whose
+// body does not decode, a network error after the API committed, a retried
+// request). When the API answers, the state is set from it and the write
+// error is kept; otherwise the prior state stays and the next refresh
+// corrects it. The write error is already in resp.Diagnostics, so the
+// mapping's own diagnostics decide whether the state is set.
+func (r *StackResource) refreshAfterWriteError(
+	ctx context.Context, resp *resource.UpdateResponse, id string, priorLabels types.Set, summary, detail string,
+) {
+	stack, err := r.client.GetStack(ctx, id)
+	if err != nil {
+		resp.Diagnostics.AddError(summary, fmt.Sprintf(
+			"%s The state could not be refreshed (%s), so the prior state was kept; the next refresh corrects it.",
+			detail, err.Error()))
+		return
+	}
+	resp.Diagnostics.AddError(summary, detail)
+	newState, diags := mapStackToState(ctx, stack, priorLabels)
+	resp.Diagnostics.Append(diags...)
+	if diags.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, newState)...)
 }
 
 // Delete deletes the resource and removes the Terraform state on success.
