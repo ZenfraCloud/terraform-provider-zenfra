@@ -450,16 +450,16 @@ the customer documentation for this change and ships in this PR.
 
 ### Task 6: Pull request
 
-- [ ] title and body per the writing-pr-descriptions skill; `Closes #<n>`
+- [x] title and body per the writing-pr-descriptions skill; `Closes #<n>`
       once the issue exists (until then the body names the bug)
-- [ ] `Customer docs:` the regenerated registry page
+- [x] `Customer docs:` the regenerated registry page
       `docs/resources/stack.md` ships in this PR; no zenfra-docs change, with
       the decision 9 reason (never an unqualified `none`)
-- [ ] rollout: none; the API is unchanged and live. Customers get the fix
+- [x] rollout: none; the API is unchanged and live. Customers get the fix
       with the next provider release
-- [ ] the contract-check and `make testacc` results from Task 4; when the
+- [x] the contract-check and `make testacc` results from Task 4; when the
       acceptance test did not run, say so as an open risk
-- [ ] the guarantee as decision 3 states it, no stronger
+- [x] the guarantee as decision 3 states it, no stronger
 
 ## Post-Completion
 
