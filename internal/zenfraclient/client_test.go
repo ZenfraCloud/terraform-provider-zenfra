@@ -1346,9 +1346,11 @@ func TestSetStackSource_WrapsTheSource(t *testing.T) {
 		{
 			name: "vcs",
 			source: StackSource{Type: "vcs", VCS: &StackSourceVCS{
-				Provider:      "github",
-				IntegrationID: "int-1",
-				RepositoryID:  "repo-1",
+				Provider: "github",
+				// ObjectID-shaped, as the API binds them: the body this test
+				// captures is the one the contract check binds into the API.
+				IntegrationID: "64b000000000000000000001",
+				RepositoryID:  "64b000000000000000000002",
 				Ref:           StackSourceRef{Type: "branch", Name: "dev"},
 				Path:          "infra",
 			}},

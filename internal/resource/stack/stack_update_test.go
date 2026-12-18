@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -381,4 +382,24 @@ func TestUpdate_NoRoutedChangeAndReadFailedClaimsNoSave(t *testing.T) {
 		t.Errorf("diagnostic = %q: %q", e.Summary(), e.Detail())
 	}
 	assertStateIs(t, schemaResp, resp.State, prior)
+}
+
+// Every request value is built before the first network call (decision 5):
+// a labels value that does not decode stops the apply before the source
+// write, although the source is decoded first.
+func TestUpdate_DecodeErrorMakesNoWrite(t *testing.T) {
+	t.Parallel()
+
+	r, fake, schemaResp := newLabelsHarness(t, nil)
+	planned := stackModel(t, refDev)
+	planned.Labels = types.SetValueMust(types.StringType, []attr.Value{types.StringUnknown()})
+	resp := updateResponse(t, r, schemaResp, stackModel(t, nil), planned)
+
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("Update: want a decode error")
+	}
+	assertPaths(t, fake)
+	if fake.gets != 0 {
+		t.Errorf("GETs = %d, want 0", fake.gets)
+	}
 }

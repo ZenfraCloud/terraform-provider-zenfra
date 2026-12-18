@@ -372,11 +372,16 @@ The unit fake copies the API's binding by hand, which is how this bug went
 unseen. Two checks against the real API close that gap without a control
 plane; the acceptance run covers the rest when one is available.
 
-- [ ] every behaviour in the Overview and decisions 1-8 has a test from
+- [x] every behaviour in the Overview and decisions 1-8 has a test from
       Task 1 or 2
-- [ ] the two reproduction cases (source only; source + name) fail on main
+- ➕ [x] decision 5 had no test: `TestUpdate_DecodeErrorMakesNoWrite` (a
+      source change with a labels value that does not decode makes no write;
+      main makes the source write first)
+- ➕ [x] the Task 1 vcs case uses ObjectID-shaped IDs, so the exact body it
+      captures also binds in the contract check
+- [x] the two reproduction cases (source only; source + name) fail on main
       and pass on the branch
-- [ ] contract check against the real API types, as a scratch test loaded
+- [x] contract check against the real API types, as a scratch test loaded
       with `go test -overlay` in `../zenfra-cloud/zenfra-api` (nothing
       written in zenfra-cloud, the scratch file deleted after): the exact
       bodies the provider's Task 1 and Task 2 tests capture (source route;
@@ -384,11 +389,45 @@ plane; the acceptance run covers the rest when one is available.
       `service.SetSourceRequest` and `handler.UpdateStackRequest`, and the
       source passes `Validate`; the bare body still fails. Record the result
       for the PR
-- [ ] `make fmt`, `make lint`, `make test`, `make build` green
-- [ ] `make testacc` against a control plane when one is reachable
+- [x] `make fmt`, `make lint`, `make test`, `make build` green
+- [x] `make testacc` against a control plane when one is reachable
       (`ZENFRA_API_ENDPOINT`, `ZENFRA_API_TOKEN`, `ZENFRA_ACC_SPACE_ID`);
       otherwise "not run: no control plane" written down for the PR as an
       open risk, with the contract check above as what was verified instead
+
+Results (2026-12-18, for the PR):
+
+- Coverage: decision 1 routes: `SourceAloneGoesToTheSourceRoute`,
+  `SourceAndNameGoToOneGeneralPUT`, `SourceAndLabelsRemovedGoToOneGeneralPUT`,
+  `NameAloneSendsNoSource`, `SourceAndWorkerPoolRemovalGoToTheGeneralPUT`,
+  `NoRoutedChangeMakesNoWrite`; decision 2: `GeneralPUTRefusedWithSourceNamesTheRoles`,
+  `SourceRouteRefusedHasNoRoleSentence` (one write each, no other route);
+  decision 4: the body keys asserted in the route tests; decision 5:
+  `DecodeErrorMakesNoWrite`; decision 6: every success test reads the
+  state back from GET; decision 7: `MalformedSuccessRecordsWhatTheAPISaved`,
+  the two refusal tests, `RefusedAndRefreshFailedKeepsThePriorState`;
+  decision 8: `SavedButReadBackFailedKeepsThePriorState` (both routes),
+  `NoRoutedChangeAndReadFailedClaimsNoSave`. Decision 3 is a limit, stated
+  in the dispatch comment and the PR, with no behaviour to test. The client
+  wrapper: `TestSetStackSource_WrapsTheSource`,
+  `TestSetStackSource_InvalidSourceIsAValidationError`.
+- On main (6328ac6 extracted to a scratch directory, the branch's tests
+  copied in): `TestUpdate_SourceAloneGoesToTheSourceRoute` and
+  `TestUpdate_SourceAndNameGoToOneGeneralPUT` fail with
+  `400 invalid source type: must be raw_git or vcs` from the source route;
+  `TestSetStackSource_WrapsTheSource` fails on the bare body keys;
+  `TestUpdate_DecodeErrorMakesNoWrite` fails with one source-route write.
+  All pass on the branch.
+- Contract check, zenfra-cloud main 599d13ec: the bodies captured by an
+  overlay run of the provider's tests, read from a file by a scratch test
+  in `zenfra-api/internal/handler` (overlay, nothing written in
+  zenfra-cloud). Task 1 raw_git and vcs, Task 2 source only: bind into
+  `service.SetSourceRequest`, `Validate` passes. Task 2 source + name: binds
+  through `bindStackBody` into `handler.UpdateStackRequest`, name and source
+  set, `Validate` passes. main's bare body binds an empty source and
+  `Validate` fails with `invalid source type: must be raw_git or vcs`.
+- ⚠️ `make testacc`: not run, no control plane (see Task 3). Open risk; the
+  contract check above is what was verified instead.
 
 ### Task 5: [Final] Documentation
 
